@@ -148,8 +148,8 @@ def main(qraw: str) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
-    example_qraw = (
-        "t=20260215T1902&s=1522.95&fn=7386440800034399&i=20448&fp=453488490&n=1"
-    )
-
-    df = main(example_qraw)
+    example_qraw = [
+        "t=20260224T1554&s=435.96&fn=7386440800034399&i=21016&fp=2305794663&n=1",
+    ]
+    for qraw in example_qraw:
+        df = main(qraw)

@@ -12,6 +12,10 @@ from logger import setup_logger
 logger = setup_logger("parser", log_file=Path("logs/autoeco.log"))
 
 
+def fix_space(s: str) -> str:
+    return " ".join(s.strip().split())
+
+
 def parse_single_receipt(
     receipt_data: dict,
     receipt_name: str = "receipt",
@@ -42,8 +46,7 @@ def parse_single_receipt(
                     "Цена",
                     "Количество",
                     "Итоговая сумма",
-                    "НДС код",
-                    "НДС %",
+                    "НДС",
                 ],
             )
 
@@ -78,12 +81,11 @@ def parse_single_receipt(
             item_data = {
                 "Дата и время": date_time_formatted,
                 "Магазин": shop_name,
-                "Товар": item.get("name"),
+                "Товар": fix_space(item.get("name")),
                 "Цена": price_kopecks / 100.0 if price_kopecks else 0.0,
                 "Количество": item.get("quantity"),
                 "Итоговая сумма": sum_kopecks / 100.0 if sum_kopecks else 0.0,
-                "НДС код": vat_code,
-                "НДС %": vat_rate,
+                "НДС": vat_rate,
             }
             all_items.append(item_data)
 
@@ -121,8 +123,7 @@ def parse_single_receipt_from_file(json_file: Path) -> pd.DataFrame:
                 "Цена",
                 "Количество",
                 "Итоговая сумма",
-                "НДС код",
-                "НДС %",
+                "НДС",
             ],
         )
     except Exception as e:
@@ -135,8 +136,7 @@ def parse_single_receipt_from_file(json_file: Path) -> pd.DataFrame:
                 "Цена",
                 "Количество",
                 "Итоговая сумма",
-                "НДС код",
-                "НДС %",
+                "НДС",
             ],
         )
 
@@ -166,8 +166,7 @@ def parse_receipts_to_dataframe(data_path: Path) -> pd.DataFrame:
                 "Цена",
                 "Количество",
                 "Итоговая сумма",
-                "НДС код",
-                "НДС %",
+                "НДС",
             ],
         )
 
@@ -199,8 +198,7 @@ def parse_receipts_to_dataframe(data_path: Path) -> pd.DataFrame:
             "Цена",
             "Количество",
             "Итоговая сумма",
-            "НДС код",
-            "НДС %",
+            "НДС",
         ],
     )
 
@@ -244,3 +242,7 @@ if __name__ == "__main__":
     # Save to CSV
     output_csv = Path("output/receipts.csv")
     save_dataframe(df, output_csv, file_format="csv")
+
+    # Save to excel
+    output_csv = Path("output/receipts.xlsx")
+    save_dataframe(df, output_csv, file_format="excel")
