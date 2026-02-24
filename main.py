@@ -1,5 +1,18 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#     "pandas",
+#     "requests",
+#     "python-dotenv",
+#     "openpyxl",
+# ]
+# ///
+# filepath: c:\projects\AutoEco\main.py
+import argparse
 import json
 import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -62,6 +75,7 @@ def add_receipt_to_database(
     receipt_data: dict,
     csv_path: Path,
     excel_path: Path,
+    format_type: str = "detailed",
 ) -> pd.DataFrame:
     """
     Parse single receipt and append to existing database (CSV/Excel).
@@ -73,14 +87,15 @@ def add_receipt_to_database(
         receipt_data: Receipt data as dict (from API response)
         csv_path: Path to CSV database file
         excel_path: Path to Excel database file
+        format_type: Output format type ("detailed" or "simple")
 
     Returns:
         Updated DataFrame with all receipts
     """
-    logger.info("Adding receipt to database")
+    logger.info("Adding receipt to database (format: %s)", format_type)
 
     # Parse the receipt data directly
-    new_df = parse_single_receipt(receipt_data, "current_receipt")
+    new_df = parse_single_receipt(receipt_data, "current_receipt", format_type)
 
     # Load existing database if it exists
     existing_df = pd.DataFrame()
@@ -110,7 +125,7 @@ def add_receipt_to_database(
     return combined_df
 
 
-def main(qraw: str) -> pd.DataFrame:
+def main(qraw: str, format_type: str = "detailed") -> pd.DataFrame:
     """
     Full cycle: download receipt, parse to DataFrame, and save to database.
 
@@ -118,6 +133,7 @@ def main(qraw: str) -> pd.DataFrame:
 
     Args:
         qraw: QR raw data from receipt
+        format_type: Output format type ("detailed" or "simple")
 
     Returns:
         Updated DataFrame with all receipts including the new one
@@ -129,15 +145,20 @@ def main(qraw: str) -> pd.DataFrame:
     data_path = Path("data")
     output_path = Path("output")
     csv_path = output_path / "receipts.csv"
-    excel_path = output_path / "receipts.xlsx"
-
-    # Step 1: Download receipt (saves JSON to disk for backup)
+    excel_path = (
+        output_path / "receipts.xlsx"
+    )  # Step 1: Download receipt (saves JSON to disk for backup)
     logger.info("Step 1: Downloading receipt from API")
     receipt_data = download_receipt(qraw, data_path)
 
     # Step 2: Parse and add to database (using dict, not reading JSON file)
     logger.info("Step 2: Parsing receipt and updating database")
-    updated_df = add_receipt_to_database(receipt_data, csv_path, excel_path)
+    updated_df = add_receipt_to_database(
+        receipt_data,
+        csv_path,
+        excel_path,
+        format_type,
+    )
 
     logger.info("=" * 60)
     logger.info("Full cycle completed successfully")
@@ -147,9 +168,100 @@ def main(qraw: str) -> pd.DataFrame:
     return updated_df
 
 
+def parse_arguments():
+    """
+    Parse command line arguments.
+
+    Returns:
+        Parsed arguments namespace
+    """
+    parser = argparse.ArgumentParser(
+        description="AutoEco - Automatic receipt processing tool",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Process single receipt QR code:
+  python main.py "t=20260224T1554&s=435.96&fn=7386440800034399&i=21016&fp=2305794663&n=1"
+
+  # Process multiple receipts:
+  python main.py "qrcode1" "qrcode2" "qrcode3"
+
+  # Process receipts from file (one QR code per line):
+  python main.py -p receipts.txt        """,
+    )
+
+    parser.add_argument(
+        "qrcodes",
+        nargs="*",
+        help="QR code strings from receipts (space-separated)",
+    )
+    parser.add_argument(
+        "-p",
+        "--path",
+        type=str,
+        help="Path to file containing QR codes (one per line)",
+    )
+    parser.add_argument(
+        "-f",
+        "--format",
+        type=str,
+        choices=["detailed", "simple"],
+        default="detailed",
+        help="Output format: 'detailed' (all columns) or 'simple' (income/expense)",
+    )
+
+    return parser.parse_args()
+
+
+def cli_main():
+    """
+    CLI entry point for the application.
+    This function is called when using 'uv run autoeco' or 'autoeco' command.
+    """
+    args = parse_arguments()
+
+    qraw_list = []
+
+    # Get QR codes from file first (has priority)
+    if args.path:
+        file_path = Path(args.path)
+        if not file_path.exists():
+            logger.error("File not found: %s", file_path)
+            sys.exit(1)
+
+        try:
+            with file_path.open("r", encoding="utf-8") as f:
+                qraw_list = [line.strip() for line in f if line.strip()]
+            logger.info("Loaded %d receipt(s) from file: %s", len(qraw_list), file_path)
+        except Exception as e:
+            logger.error("Error reading file %s: %s", file_path, e)
+            sys.exit(1)
+    # Get QR codes from command line arguments
+    elif args.qrcodes:
+        qraw_list = args.qrcodes
+        logger.info("Processing %d receipt(s) from command line", len(qraw_list))
+    else:
+        logger.error("Please provide QR codes or use -p flag with file path")
+        logger.info("Run 'python main.py --help' for usage information")
+        sys.exit(1)  # Process each receipt
+    if not qraw_list:
+        logger.warning("No QR codes to process")
+        sys.exit(0)
+
+    # Get format type from args
+    format_type = args.format
+    logger.info("Using output format: %s", format_type)
+
+    for idx, qraw in enumerate(qraw_list, start=1):
+        logger.info("Processing receipt %d/%d", idx, len(qraw_list))
+        try:
+            main(qraw, format_type)
+        except Exception as e:
+            logger.error("Error processing receipt %d: %s", idx, e)
+            continue
+
+    logger.info("All receipts processed successfully")
+
+
 if __name__ == "__main__":
-    example_qraw = [
-        "t=20260224T1554&s=435.96&fn=7386440800034399&i=21016&fp=2305794663&n=1",
-    ]
-    for qraw in example_qraw:
-        df = main(qraw)
+    cli_main()

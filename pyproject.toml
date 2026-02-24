@@ -8,7 +8,12 @@ dependencies = [
     "pandas>=3.0.0",
     "python-dotenv>=1.2.1",
     "requests>=2.32.5",
+    "python-telegram-bot>=21.0",
 ]
+
+[project.scripts]
+autoeco = "main:cli_main"
+autoeco-bot = "telegram_bot:main"
 
 [dependency-groups]
 dev = [

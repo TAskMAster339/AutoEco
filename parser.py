@@ -19,6 +19,7 @@ def fix_space(s: str) -> str:
 def parse_single_receipt(
     receipt_data: dict,
     receipt_name: str = "receipt",
+    format_type: str = "detailed",
 ) -> pd.DataFrame:
     """
     Parse a single receipt dict and convert to DataFrame.
@@ -28,27 +29,32 @@ def parse_single_receipt(
     Args:
         receipt_data: Receipt data as dict (already loaded from JSON or API)
         receipt_name: Name for logging purposes
+        format_type: Output format type:
+            - "detailed": Full format with all columns (default)
+            - "simple": Simplified format with income/expense columns
 
     Returns:
         DataFrame with parsed receipt data
     """
-    all_items = []
+    all_items = []  # Define columns based on format type
+    if format_type == "simple":
+        columns = ["Дата и время", "Магазин", "Товар", "Доход", "Расход"]
+    else:  # detailed
+        columns = [
+            "Дата и время",
+            "Магазин",
+            "Товар",
+            "Цена",
+            "Количество",
+            "Итоговая сумма",
+            "НДС",
+        ]
 
     try:
         # Extract main receipt info
         if "data" not in receipt_data or "json" not in receipt_data["data"]:
             logger.warning("Skipping %s - invalid structure", receipt_name)
-            return pd.DataFrame(
-                columns=[
-                    "Дата и время",
-                    "Магазин",
-                    "Товар",
-                    "Цена",
-                    "Количество",
-                    "Итоговая сумма",
-                    "НДС",
-                ],
-            )
+            return pd.DataFrame(columns=columns)
 
         receipt_json = receipt_data["data"]["json"]
 
@@ -75,18 +81,32 @@ def parse_single_receipt(
             # Convert price and sum from kopecks to rubles
             price_kopecks = item.get("price", 0)
             sum_kopecks = item.get("sum", 0)
-            vat_code = item.get("nds")
-            vat_rate = get_vat_rate(vat_code) if vat_code is not None else None
+            total_sum = sum_kopecks / 100.0 if sum_kopecks else 0.0
 
-            item_data = {
-                "Дата и время": date_time_formatted,
-                "Магазин": shop_name,
-                "Товар": fix_space(item.get("name")),
-                "Цена": price_kopecks / 100.0 if price_kopecks else 0.0,
-                "Количество": item.get("quantity"),
-                "Итоговая сумма": sum_kopecks / 100.0 if sum_kopecks else 0.0,
-                "НДС": vat_rate,
-            }
+            if format_type == "simple":
+                # Simple format: income/expense columns
+                item_data = {
+                    "Дата и время": date_time_formatted,
+                    "Магазин": shop_name,
+                    "Товар": fix_space(item.get("name")),
+                    "Доход": 0.0,
+                    "Расход": total_sum,
+                }
+            else:
+                # Detailed format: all fields
+                vat_code = item.get("nds")
+                vat_rate = get_vat_rate(vat_code) if vat_code is not None else None
+
+                item_data = {
+                    "Дата и время": date_time_formatted,
+                    "Магазин": shop_name,
+                    "Товар": fix_space(item.get("name")),
+                    "Цена": price_kopecks / 100.0 if price_kopecks else 0.0,
+                    "Количество": item.get("quantity"),
+                    "Итоговая сумма": total_sum,
+                    "НДС": vat_rate,
+                }
+
             all_items.append(item_data)
 
         logger.info("Processed %s - found %d items", receipt_name, len(items))
@@ -97,7 +117,10 @@ def parse_single_receipt(
     return pd.DataFrame(all_items)
 
 
-def parse_single_receipt_from_file(json_file: Path) -> pd.DataFrame:
+def parse_single_receipt_from_file(
+    json_file: Path,
+    format_type: str = "detailed",
+) -> pd.DataFrame:
     """
     Parse a single JSON receipt file and convert to DataFrame.
 
@@ -105,43 +128,41 @@ def parse_single_receipt_from_file(json_file: Path) -> pd.DataFrame:
 
     Args:
         json_file: Path to JSON receipt file
+        format_type: Output format type ("detailed" or "simple")
 
     Returns:
         DataFrame with parsed receipt data
     """
+    # Define columns based on format type
+    if format_type == "simple":
+        columns = ["Дата и время", "Магазин", "Товар", "Доход", "Расход"]
+    else:
+        columns = [
+            "Дата и время",
+            "Магазин",
+            "Товар",
+            "Цена",
+            "Количество",
+            "Итоговая сумма",
+            "НДС",
+        ]
+
     try:
         with json_file.open("r", encoding="utf-8") as f:
             receipt_data = json.load(f)
-        return parse_single_receipt(receipt_data, json_file.name)
+        return parse_single_receipt(receipt_data, json_file.name, format_type)
     except json.JSONDecodeError as e:
         logger.error("Error parsing JSON file %s: %s", json_file.name, e)
-        return pd.DataFrame(
-            columns=[
-                "Дата и время",
-                "Магазин",
-                "Товар",
-                "Цена",
-                "Количество",
-                "Итоговая сумма",
-                "НДС",
-            ],
-        )
+        return pd.DataFrame(columns=columns)
     except Exception as e:
         logger.error("Error reading file %s: %s", json_file.name, e)
-        return pd.DataFrame(
-            columns=[
-                "Дата и время",
-                "Магазин",
-                "Товар",
-                "Цена",
-                "Количество",
-                "Итоговая сумма",
-                "НДС",
-            ],
-        )
+        return pd.DataFrame(columns=columns)
 
 
-def parse_receipts_to_dataframe(data_path: Path) -> pd.DataFrame:
+def parse_receipts_to_dataframe(
+    data_path: Path,
+    format_type: str = "detailed",
+) -> pd.DataFrame:
     """
     Parse all JSON receipt files in directory and convert to DataFrame.
 
@@ -149,33 +170,40 @@ def parse_receipts_to_dataframe(data_path: Path) -> pd.DataFrame:
 
     Args:
         data_path: Path to directory containing JSON receipt files
+        format_type: Output format type:
+            - "detailed": Full format with all columns (default)
+            - "simple": Simplified format with income/expense columns
 
     Returns:
         DataFrame with parsed receipt data
     """
+    # Define columns based on format type
+    if format_type == "simple":
+        columns = ["Дата и время", "Магазин", "Товар", "Доход", "Расход"]
+    else:
+        columns = [
+            "Дата и время",
+            "Магазин",
+            "Товар",
+            "Цена",
+            "Количество",
+            "Итоговая сумма",
+            "НДС",
+        ]
+
     # Find all JSON files in directory
     json_files = list(data_path.glob("*.json"))
 
     if not json_files:
         logger.warning("No JSON files found in %s", data_path)
-        return pd.DataFrame(
-            columns=[
-                "Дата и время",
-                "Магазин",
-                "Товар",
-                "Цена",
-                "Количество",
-                "Итоговая сумма",
-                "НДС",
-            ],
-        )
+        return pd.DataFrame(columns=columns)
 
     logger.info("Found %d JSON files to process", len(json_files))
 
     # Parse each file and collect all dataframes
     all_dfs = []
     for json_file in json_files:
-        df = parse_single_receipt_from_file(json_file)
+        df = parse_single_receipt_from_file(json_file, format_type)
         if not df.empty:
             all_dfs.append(df)
 
@@ -190,17 +218,7 @@ def parse_receipts_to_dataframe(data_path: Path) -> pd.DataFrame:
         return combined_df
 
     logger.warning("No data found in any files")
-    return pd.DataFrame(
-        columns=[
-            "Дата и время",
-            "Магазин",
-            "Товар",
-            "Цена",
-            "Количество",
-            "Итоговая сумма",
-            "НДС",
-        ],
-    )
+    return pd.DataFrame(columns=columns)
 
 
 def save_dataframe(
