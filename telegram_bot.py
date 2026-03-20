@@ -17,8 +17,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from telegram import (
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
     Update,
     WebAppInfo,
 )
@@ -84,29 +85,19 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 async def scan_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Open QR scanner Mini App."""
-    if not WEBAPP_URL:
-        await update.message.reply_text(
-            "⚠️ *Mini App не настроен*\n\n"
-            "Установите `WEBAPP_URL` в `.env` файле.\n"
-            "Подробнее: см. README раздел «Деплой Mini App».",
-            parse_mode="Markdown",
-        )
-        return
-
-    keyboard = InlineKeyboardMarkup(
+    keyboard = ReplyKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(
-                    text="📷 Открыть сканер QR",
+                KeyboardButton(
+                    text="📷 Сканировать QR",
                     web_app=WebAppInfo(url=WEBAPP_URL),
                 ),
             ],
         ],
+        resize_keyboard=True,
     )
     await update.message.reply_text(
-        "📷 *Сканер QR-кодов*\n\nНажмите кнопку ниже, чтобы открыть сканер:",
-        parse_mode="Markdown",
+        "📷 Нажмите кнопку внизу чтобы открыть сканер:",
         reply_markup=keyboard,
     )
 
@@ -278,19 +269,21 @@ async def _process_qraw(
 # ─────────────────────────────────────────────
 
 
-def _build_main_keyboard() -> InlineKeyboardMarkup | None:
-    """Build main inline keyboard with scanner button (if WEBAPP_URL is set)."""
+def _build_main_keyboard() -> ReplyKeyboardMarkup:
+    """Кнопка внизу экрана — только она поддерживает sendData."""
     if not WEBAPP_URL:
-        return None
-    return InlineKeyboardMarkup(
+        return ReplyKeyboardRemove()
+    return ReplyKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(
+                KeyboardButton(
                     text="📷 Сканировать QR",
                     web_app=WebAppInfo(url=WEBAPP_URL),
                 ),
             ],
         ],
+        resize_keyboard=True,
+        one_time_keyboard=False,
     )
 
 
