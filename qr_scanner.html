@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Сканер чеков</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Unbounded:wght@400;700;900&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --surface2: #1c1c28;
+    --accent: #00ff88;
+    --accent2: #00ccff;
+    --danger: #ff4455;
+    --text: #e8e8f0;
+    --muted: #5a5a78;
+    --border: #2a2a3d;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  /* Фоновая сетка */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.3;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 420px;
+    padding: 20px 16px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Шапка */
+  .header {
+    text-align: center;
+    padding: 8px 0 4px;
+  }
+
+  .header h1 {
+    font-family: 'Unbounded', sans-serif;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: -0.5px;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .header p {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 4px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+
+  /* Камера */
+  .camera-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  #video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  #canvas { display: none; }
+
+  /* Оверлей сканера */
+  .scanner-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .corner {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+  }
+  .corner::before, .corner::after {
+    content: '';
+    position: absolute;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+  .corner::before { width: 100%; height: 3px; }
+  .corner::after  { width: 3px; height: 100%; }
+  .corner.tl { top: 20px; left: 20px; }
+  .corner.tr { top: 20px; right: 20px; transform: scaleX(-1); }
+  .corner.bl { bottom: 20px; left: 20px; transform: scaleY(-1); }
+  .corner.br { bottom: 20px; right: 20px; transform: scale(-1); }
+
+  .scan-line {
+    position: absolute;
+    left: 20px; right: 20px;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    box-shadow: 0 0 8px var(--accent);
+    top: 20px;
+    animation: scan 2.4s ease-in-out infinite;
+  }
+
+  @keyframes scan {
+    0%   { top: 20px;   opacity: 0.6; }
+    50%  { top: calc(100% - 22px); opacity: 1; }
+    100% { top: 20px;   opacity: 0.6; }
+  }
+
+  .scan-hint {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: rgba(255,255,255,0.5);
+    white-space: nowrap;
+    letter-spacing: 0.5px;
+  }
+
+  /* Статус */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    font-size: 12px;
+    min-height: 44px;
+    transition: border-color 0.3s;
+  }
+
+  .status-bar.success { border-color: var(--accent); }
+  .status-bar.error   { border-color: var(--danger); }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+    transition: background 0.3s;
+  }
+  .status-dot.scanning { background: var(--accent); animation: pulse 1s infinite; }
+  .status-dot.success  { background: var(--accent); animation: none; }
+  .status-dot.error    { background: var(--danger); animation: none; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  #statusText { color: var(--text); line-height: 1.4; }
+
+  /* Результат */
+  .result-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .result-box.visible { display: flex; }
+
+  .result-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+  }
+
+  .result-value {
+    font-size: 11px;
+    color: var(--accent);
+    word-break: break-all;
+    line-height: 1.6;
+    padding: 8px 10px;
+    background: rgba(0,255,136,0.06);
+    border-radius: 6px;
+    border: 1px solid rgba(0,255,136,0.15);
+  }
+
+  .result-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .meta-chip {
+    font-size: 10px;
+    padding: 3px 8px;
+    background: var(--surface2);
+    border-radius: 4px;
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+
+  .meta-chip span { color: var(--text); }
+
+  /* Кнопки */
+  .btn-group {
+    display: flex;
+    gap: 10px;
+  }
+
+  .btn {
+    flex: 1;
+    padding: 14px 10px;
+    border: none;
+    border-radius: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.3px;
+    transition: all 0.15s;
+    text-transform: uppercase;
+  }
+
+  .btn:active { transform: scale(0.97); }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), #00dd77);
+    color: #000;
+  }
+
+  .btn-secondary {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .btn-send {
+    background: linear-gradient(135deg, var(--accent2), #0077ff);
+    color: #fff;
+    display: none;
+  }
+
+  .btn-send.visible { display: block; }
+
+  /* Ручной ввод */
+  .manual-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .manual-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+  }
+
+  .manual-input {
+    width: 100%;
+    padding: 11px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    outline: none;
+    transition: border-color 0.2s;
+    resize: none;
+  }
+
+  .manual-input:focus { border-color: var(--accent2); }
+  .manual-input::placeholder { color: var(--muted); }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--surface2);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.3s;
+    z-index: 100;
+    white-space: nowrap;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Успешный флеш */
+  .flash {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,255,136,0.12);
+    pointer-events: none;
+    opacity: 0;
+    z-index: 50;
+    transition: opacity 0.3s;
+  }
+
+  .flash.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <h1>RECEIPT SCANNER</h1>
+    <p>AutoEco · QR-код чека</p>
+  </div>
+
+  <div class="camera-wrap">
+    <video id="video" playsinline autoplay muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="scanner-overlay">
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+      <div class="scan-line" id="scanLine"></div>
+      <div class="scan-hint">Наведите на QR-код чека</div>
+    </div>
+  </div>
+
+  <div class="status-bar" id="statusBar">
+    <div class="status-dot" id="statusDot"></div>
+    <div id="statusText">Нажмите «Запустить» для начала сканирования</div>
+  </div>
+
+  <div class="result-box" id="resultBox">
+    <div class="result-label">Распознанный QR-код</div>
+    <div class="result-value" id="resultValue"></div>
+    <div class="result-meta" id="resultMeta"></div>
+  </div>
+
+  <div class="btn-group">
+    <button class="btn btn-primary" id="btnStart" onclick="startCamera()">▶ Запустить</button>
+    <button class="btn btn-secondary" id="btnStop" onclick="stopCamera()" style="display:none">⏹ Стоп</button>
+    <button class="btn btn-secondary" onclick="resetScan()">↺ Сбросить</button>
+  </div>
+
+  <button class="btn btn-send" id="btnSend" onclick="sendToBot()">
+    ✓ Отправить в бот
+  </button>
+
+  <div class="manual-section">
+    <div class="manual-label">Или введите qraw вручную</div>
+    <textarea class="manual-input" id="manualInput"
+      rows="2"
+      placeholder="t=20260224T1554&s=435.96&fn=..."></textarea>
+    <button class="btn btn-secondary" onclick="sendManual()">→ Отправить вручную</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="flash" id="flash"></div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+}
+
+let stream = null;
+let scanning = false;
+let scannedQraw = null;
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function setStatus(text, state = '') {
+  const dot = document.getElementById('statusDot');
+  const bar = document.getElementById('statusBar');
+  document.getElementById('statusText').textContent = text;
+  dot.className = 'status-dot ' + state;
+  bar.className = 'status-bar ' + (state === 'error' ? 'error' : state === 'success' ? 'success' : '');
+}
+
+async function startCamera() {
+  try {
+    setStatus('Запрашиваю доступ к камере...', 'scanning');
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 1280 } }
+    });
+    video.srcObject = stream;
+    await video.play();
+
+    document.getElementById('btnStart').style.display = 'none';
+    document.getElementById('btnStop').style.display = 'flex';
+
+    scanning = true;
+    setStatus('Сканирую... Наведите на QR-код', 'scanning');
+    requestAnimationFrame(scanFrame);
+  } catch (e) {
+    setStatus('Нет доступа к камере: ' + e.message, 'error');
+  }
+}
+
+function stopCamera() {
+  scanning = false;
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  video.srcObject = null;
+  document.getElementById('btnStart').style.display = 'flex';
+  document.getElementById('btnStop').style.display = 'none';
+  if (!scannedQraw) setStatus('Остановлено', '');
+}
+
+function scanFrame() {
+  if (!scanning) return;
+
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    canvas.width  = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(imageData.data, imageData.width, imageData.height, {
+      inversionAttempts: 'dontInvert'
+    });
+
+    if (code) {
+      const qraw = code.data;
+      if (isValidQraw(qraw)) {
+        stopCamera();
+        onQrFound(qraw);
+        return;
+      }
+    }
+  }
+
+  requestAnimationFrame(scanFrame);
+}
+
+function isValidQraw(text) {
+  return text.length > 10 && text.includes('=');
+}
+
+function parseQraw(qraw) {
+  const params = {};
+  qraw.split('&').forEach(p => {
+    const [k, v] = p.split('=');
+    if (k && v) params[k] = v;
+  });
+  return params;
+}
+
+function onQrFound(qraw) {
+  scannedQraw = qraw;
+
+  // Флеш
+  const flash = document.getElementById('flash');
+  flash.classList.add('show');
+  setTimeout(() => flash.classList.remove('show'), 400);
+
+  // Вибрация
+  if (navigator.vibrate) navigator.vibrate([60, 30, 60]);
+
+  // Показать результат
+  document.getElementById('resultValue').textContent = qraw;
+  const params = parseQraw(qraw);
+  const meta = document.getElementById('resultMeta');
+  meta.innerHTML = '';
+
+  const labels = { t: 'Дата', s: 'Сумма', fn: 'ФН', i: 'ФД', fp: 'ФП', n: 'Тип' };
+  Object.entries(labels).forEach(([key, label]) => {
+    if (params[key]) {
+      const chip = document.createElement('div');
+      chip.className = 'meta-chip';
+      let val = params[key];
+      if (key === 't' && val.length === 13) {
+        val = val.slice(6,8) + '.' + val.slice(4,6) + '.' + val.slice(0,4) + ' ' + val.slice(9,11) + ':' + val.slice(11,13);
+      }
+      if (key === 's') val = val + ' ₽';
+      chip.innerHTML = label + ': <span>' + val + '</span>';
+      meta.appendChild(chip);
+    }
+  });
+
+  document.getElementById('resultBox').classList.add('visible');
+  document.getElementById('btnSend').classList.add('visible');
+  setStatus('QR-код распознан успешно!', 'success');
+  showToast('✓ QR-код найден!');
+}
+
+function resetScan() {
+  stopCamera();
+  scannedQraw = null;
+  document.getElementById('resultBox').classList.remove('visible');
+  document.getElementById('btnSend').classList.remove('visible');
+  document.getElementById('resultValue').textContent = '';
+  document.getElementById('resultMeta').innerHTML = '';
+  document.getElementById('manualInput').value = '';
+  setStatus('Нажмите «Запустить» для начала сканирования');
+}
+
+function sendToBot() {
+  if (!scannedQraw) return;
+  send(scannedQraw);
+}
+
+function sendManual() {
+  const val = document.getElementById('manualInput').value.trim();
+  if (!val) { showToast('Введите qraw строку'); return; }
+  if (!isValidQraw(val)) { showToast('Неверный формат'); return; }
+  send(val);
+}
+
+function send(qraw) {
+  if (tg) {
+    tg.sendData(qraw);
+  } else {
+    // Для тестирования вне Telegram
+    showToast('sendData: ' + qraw.slice(0, 30) + '...');
+    console.log('SEND:', qraw);
+  }
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+</script>
+</body>
+</html>

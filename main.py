@@ -75,7 +75,7 @@ def add_receipt_to_database(
     receipt_data: dict,
     csv_path: Path,
     excel_path: Path,
-    format_type: str = "detailed",
+    format_type: str = "simple",
 ) -> pd.DataFrame:
     """
     Parse single receipt and append to existing database (CSV/Excel).
@@ -125,7 +125,7 @@ def add_receipt_to_database(
     return combined_df
 
 
-def main(qraw: str, format_type: str = "detailed") -> pd.DataFrame:
+def main(qraw: str, format_type: str = "simple") -> pd.DataFrame:
     """
     Full cycle: download receipt, parse to DataFrame, and save to database.
 
@@ -206,7 +206,7 @@ Examples:
         "--format",
         type=str,
         choices=["detailed", "simple"],
-        default="detailed",
+        default="simple",
         help="Output format: 'detailed' (all columns) or 'simple' (income/expense)",
     )
 

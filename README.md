@@ -42,16 +42,6 @@ uv run main.py "t=20260224T1554&s=435.96&fn=7386440800034399&i=21016&fp=23057946
 uv run telegram_bot.py
 # Затем отправьте QR-код боту в Telegram
 ```
-
-## 📚 Документация
-
-- [README.md](README.md) - Основная документация
-- [TELEGRAM_BOT.md](TELEGRAM_BOT.md) - Подробно о Telegram боте
-- [EXAMPLES.md](EXAMPLES.md) - Примеры использования
-- [USAGE.md](USAGE.md) - Руководство пользователя
-
----
-
 ## Установка
 
 ```bash
@@ -110,7 +100,7 @@ TELEGRAM_BOT_TOKEN=your_telegram_bot_token_here
 #### Вариант 1: Через uv run --script (рекомендуется)
 
 ```bash
-# Один чек (формат по умолчанию - detailed)
+# Один чек (формат по умолчанию - simple)
 uv run main.py "t=20260224T1554&s=435.96&fn=7386440800034399&i=21016&fp=2305794663&n=1"
 
 # Несколько чеков через пробел
@@ -119,9 +109,9 @@ uv run main.py "qrcode1" "qrcode2" "qrcode3"
 # Обработка чеков из файла
 uv run main.py -p example_receipts.txt
 
-# Использование упрощенного формата (Доход/Расход)
-uv run main.py -f simple "qrcode_string"
-uv run main.py --format simple -p receipts.txt
+# Использование детального формата (Цена, Количество, НДС)
+uv run main.py -f detailed "qrcode_string"
+uv run main.py --format detailed -p receipts.txt
 
 # Справка
 uv run main.py -h
@@ -258,7 +248,14 @@ uv run python parser.py
 
 ## Форматы вывода
 
-**Detailed (по умолчанию)** - полный формат со всеми колонками:
+**Simple (по умолчанию)** - упрощенный формат для учета доходов/расходов:
+- Дата и время
+- Магазин
+- Товар
+- Доход (всегда 0 для чеков покупок)
+- Расход (то же, что "Итоговая сумма")
+
+**Detailed** - полный формат со всеми колонками:
 - Дата и время
 - Магазин
 - Товар
@@ -267,16 +264,9 @@ uv run python parser.py
 - Итоговая сумма
 - НДС
 
-**Simple** - упрощенный формат для учета доходов/расходов:
-- Дата и время
-- Магазин
-- Товар
-- Доход (всегда 0 для чеков покупок)
-- Расход (то же, что "Итоговая сумма")
-
 ```bash
-# Пример использования simple формата
-uv run main.py -f simple -p receipts.txt
+# Пример использования detailed формата
+uv run main.py -f detailed -p receipts.txt
 ```
 
 ## Структура проекта

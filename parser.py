@@ -19,7 +19,7 @@ def fix_space(s: str) -> str:
 def parse_single_receipt(
     receipt_data: dict,
     receipt_name: str = "receipt",
-    format_type: str = "detailed",
+    format_type: str = "simple",
 ) -> pd.DataFrame:
     """
     Parse a single receipt dict and convert to DataFrame.
@@ -119,7 +119,7 @@ def parse_single_receipt(
 
 def parse_single_receipt_from_file(
     json_file: Path,
-    format_type: str = "detailed",
+    format_type: str = "simple",
 ) -> pd.DataFrame:
     """
     Parse a single JSON receipt file and convert to DataFrame.
@@ -161,7 +161,7 @@ def parse_single_receipt_from_file(
 
 def parse_receipts_to_dataframe(
     data_path: Path,
-    format_type: str = "detailed",
+    format_type: str = "simple",
 ) -> pd.DataFrame:
     """
     Parse all JSON receipt files in directory and convert to DataFrame.
